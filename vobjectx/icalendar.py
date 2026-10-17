@@ -272,7 +272,7 @@ class TimezoneComponent(Component):
         pre = " " * level * tabwidth
         print(pre, self.name)
         print(pre, "TZID:", self.tzid)
-        print("")
+        print()
 
 
 # noinspection PyProtectedMember
@@ -384,7 +384,7 @@ class RecurringComponent(Component):
                 elif name in RULENAMES:
                     _handle_rulenames(add_func_=addfunc)
 
-                if name in ["rrule", "rdate"] and add_rdate:
+                if name in ("rrule", "rdate") and add_rdate:
                     # rlist = rruleset._rrule if name == 'rrule' else rruleset._rdate
 
                     # dateutils does not work with all-day (dt.date) items so we need to convert to a
