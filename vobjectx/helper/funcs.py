@@ -26,16 +26,26 @@ def cached_print(*x):
 
 
 def split_by_size(text: str, byte_size: int) -> Iterator[str]:
-    start = space_count = 0
+    """
+    Fold text into physical lines of at most byte_size octets (the leading space of a continuation line included).
+    A cut never falls inside a UTF-8 character; a character wider than the room goes whole on its own line.
+    """
     encoded = memoryview(text.encode())
     total_size = len(encoded)
-    while start < total_size - byte_size:
-        k = byte_size - space_count + start
-        while (encoded[k] & 0xC0) == 0x80:
-            k -= 1
-        yield encoded[start:k].tobytes().decode() + "\r\n "
-        space_count = 1
-        start = k
+    start, room = 0, byte_size  # room: octets left on the current physical line
+    while total_size - start > room:
+        end = start + room
+        while end > start and (encoded[end] & 0xC0) == 0x80:
+            end -= 1
+
+        if end == start:  # not even one character fits: take it whole, so folding always advances
+            if start == 0:  # as char-by-char folding does, fold before it even at the very start
+                yield "\r\n "
+            end += 1
+            while end < total_size and (encoded[end] & 0xC0) == 0x80:
+                end += 1
+        yield encoded[start:end].tobytes().decode() + ("\r\n " if end < total_size else "")
+        start, room = end, byte_size - 1
     yield encoded[start:].tobytes().decode()
 
 
