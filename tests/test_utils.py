@@ -3,6 +3,7 @@ from io import StringIO
 from zoneinfo import ZoneInfo
 
 from vobjectx.base import fold_one_line
+from vobjectx.datatypes import DateTime
 from vobjectx.icalendar import to_string
 from vobjectx.vcard import to_list
 
@@ -43,3 +44,8 @@ def test_fold_one_line():
     buf = StringIO()
     fold_one_line(buf, test_input)
     assert buf.getvalue() == expected
+
+
+def test_leap_second_string_to_datetime():
+    for strict in (False, True):
+        assert DateTime("19970630T235960Z", strict=strict).value.second == 59
