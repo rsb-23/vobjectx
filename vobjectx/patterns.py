@@ -19,10 +19,7 @@ patterns["param_value_grouped"] = """
 # get a parameter and its values, without any saved groups
 patterns["param"] = r"""
 ; (?: {name!s} )                     # parameter name
-(?:
-    (?: = (?: {param_value!s} ) )?   # 0 or more parameter values, multiple
-    (?: , (?: {param_value!s} ) )*   # parameters are comma separated
-)*
+(?: [=,] (?: "{qsafe_char}*" | [^";:,=]* ) )*   # =value and ,value items
 """.format(**patterns)
 
 # get a parameter, saving groups for name and value (value still needs parsing)

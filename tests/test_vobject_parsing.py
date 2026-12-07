@@ -2,11 +2,13 @@
 
 import datetime as dt
 import io
+import subprocess
+import sys
 
 import pytest
 
 from vobjectx import read_components, read_one
-from vobjectx.base import ParseError, get_logical_lines, parse_params
+from vobjectx.base import ParseError, get_logical_lines, parse_line, parse_params
 
 from .common import UTC_TZ, get_test_file
 
@@ -130,3 +132,53 @@ def test_parsing_error_line_number():
 
     # Check line number of parsing error.
     assert e.value.line_number == 3
+
+
+# --- #149: the parameter pattern must fail fast on malformed lines ---------
+
+
+SLOW_LINES = [
+    "X" + ";A=b,c" * 40 + ";:v",  # a trailing empty parameter
+    "X" + ";A=b,c" * 40 + "=;:v",
+    "X;A" + "=" * 2000 + ";:v",
+    "X;A" + "=," * 2000 + ";:v",
+]
+
+
+def test_malformed_parameters_fail_fast():
+    """
+    A malformed parameter list used to take exponential time to reject: an
+    88-byte line took over five seconds (#149).  Run in a subprocess, so a
+    regression fails the test rather than hanging it.
+    """
+
+    code = f"""
+from vobjectx.base import parse_line, read_one
+from vobjectx.exceptions import ParseError
+import pytest
+
+for line in {SLOW_LINES!r}:
+    with pytest.raises(ParseError):
+        parse_line(line)
+
+    card = "BEGIN:VCARD\\r\\nVERSION:3.0\\r\\nFN:x\\r\\nN:x;;;;\\r\\n" + line + "\\r\\nEND:VCARD\\r\\n"
+    with pytest.raises(ParseError):
+        read_one(card)
+"""
+    subprocess.run([sys.executable, "-c", code], check=True, timeout=5)
+
+
+@pytest.mark.parametrize(
+    "line,parsed",
+    [
+        ("TEL;TYPE=WORK,VOICE:1", ("TEL", [["TYPE", "WORK", "VOICE"]], "1", None)),
+        ("X;A=b=c:v", ("X", [["A", "b=c"]], "v", None)),  # "=" inside an unquoted value
+        ('X;A="q:x",y:v', ("X", [["A", "q:x", "y"]], "v", None)),
+        ('X;TYPE,c="q:;,":v', ("X", [["TYPE"]], "v", None)),
+        ("item1.ADR;TYPE=home;PREF:;;a;b;c;d;e", ("ADR", [["TYPE", "home"], ["PREF"]], ";;a;b;c;d;e", "item1")),
+        ("X;A=;B=,:v", ("X", [["A"], ["B"]], "v", None)),
+    ],
+)
+def test_parameter_lines_parse_as_before(line, parsed):
+    """The faster pattern accepts exactly the lines the old one did (#149)."""
+    assert parse_line(line) == parsed
