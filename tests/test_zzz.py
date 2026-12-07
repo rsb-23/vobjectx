@@ -315,3 +315,20 @@ class TestMultiDatePeriodRoundTrip:
         cal1 = read_one(ics)
         cal2 = read_one(cal1.serialize())
         assert cal1.vevent.rdate.value == cal2.vevent.rdate.value
+
+
+def test_rdate_period_starts_and_durations_survive_round_trip():
+    source = (
+        "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Test//EN\r\n"
+        "BEGIN:VEVENT\r\nUID:example\r\nDTSTAMP:20260101T000000Z\r\n"
+        "DTSTART:20260101T090000Z\r\nRRULE:FREQ=DAILY;COUNT=1\r\n"
+        "RDATE;VALUE=PERIOD:20260102T090000Z/PT45M,20260103T090000Z/20260103T110000Z\r\n"
+        "END:VEVENT\r\nEND:VCALENDAR\r\n"
+    )
+    calendar = read_one(source, validate=True)
+    expected = [dt.datetime(2026, 1, day, 9, tzinfo=dt.timezone.utc) for day in (1, 2, 3)]
+    assert list(calendar.vevent.getrruleset()) == expected
+
+    reparsed = read_one(calendar.serialize(), validate=True)
+    assert reparsed.vevent.rdate.value == calendar.vevent.rdate.value
+    assert list(reparsed.vevent.getrruleset()) == expected

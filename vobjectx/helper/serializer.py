@@ -72,9 +72,15 @@ def _(value, *, convert_to_utc: bool = False, sep=" ") -> str:
 
 
 def delta_to_offset(delta: dt.timedelta) -> str:
-    """Returns offset in format : ±HHMM"""
-    # Remark : This code assumes day difference = 0
-    abs_delta = split_delta(abs(delta))
-    assert abs_delta.days == 0, "rethink this function uses"
+    """
+    Format an RFC 5545 UTC-OFFSET, including seconds when present.
+    Returns offset in format : ±HHMM<SS>
+    """
+    magnitude = abs(delta)
+    if magnitude.days or magnitude.microseconds:
+        raise ValueError("UTC-OFFSET requires a whole-second offset of less than 24 hours")
+
+    abs_delta = split_delta(magnitude)
     sign_string = "-" if delta.days == -1 else "+"
-    return f"{sign_string}{abs_delta.hours:02}{abs_delta.minutes:02}"
+    offset = f"{sign_string}{abs_delta.hours:02}{abs_delta.minutes:02}"
+    return f"{offset}{abs_delta.seconds:02}" if abs_delta.seconds else offset

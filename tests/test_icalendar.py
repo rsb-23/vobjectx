@@ -4,6 +4,7 @@ import zoneinfo
 from random import sample
 
 import pytest
+from dateutil import tz
 from dateutil.rrule import MONTHLY, WEEKLY, rrule, rruleset
 from dateutil.tz import tzical
 
@@ -89,6 +90,26 @@ def test_delta_to_offset():
     # Adelaide (see https://github.com/py-vobject/vobject/pull/12)
     delta = dt.timedelta(hours=9, minutes=30)
     assert delta_to_offset(delta) == "+0930"
+
+
+@pytest.mark.parametrize(
+    ("seconds", "encoded"), [(1234, "+002034"), (-2670, "-004430"), (-1, "-000001"), (3600, "+0100"), (0, "+0000")]
+)
+def test_generated_vtimezone_preserves_offset_seconds(seconds, encoded):
+    offset = dt.timedelta(seconds=seconds)
+    assert delta_to_offset(offset) == encoded
+    # Use the recorded offsets of historical local mean times as fixed rules.
+    zone = TimezoneComponent(tzinfo=tz.tzoffset("Historical offset", seconds))
+    wire = zone.serialize()
+    assert f"TZOFFSETTO:{encoded}" in wire
+    assert f"TZOFFSETFROM:{encoded}" in wire
+    assert zone.tzinfo.utcoffset(dt.datetime(1905, 1, 1)) == offset
+
+
+@pytest.mark.parametrize("offset", [dt.timedelta(days=1), dt.timedelta(microseconds=-1)])
+def test_unrepresentable_offset_is_rejected(offset):
+    with pytest.raises(ValueError, match="UTC-OFFSET"):
+        delta_to_offset(offset)
 
 
 def test_vtimezone_creation():
