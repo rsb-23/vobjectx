@@ -276,6 +276,13 @@ class TimezoneComponent(Component):
         print()
 
 
+def _match_tz(value: dt.datetime, dtstart) -> dt.datetime:
+    """Make value's tz-awareness match DTSTART's, as UNTIL does; dateutil can't compare mixed."""
+    if isinstance(dtstart, dt.datetime) and dtstart.tzinfo is not None:
+        return value if value.tzinfo else value.replace(tzinfo=dtstart.tzinfo)
+    return value.replace(tzinfo=None)
+
+
 # noinspection PyProtectedMember
 class RecurringComponent(Component):
     """
@@ -381,7 +388,7 @@ class RecurringComponent(Component):
                         if isinstance(_dt, tuple):
                             # RFC 5545: PERIOD values contribute the period start
                             _dt = _dt[0]
-                        addfunc(date_to_datetime_(_dt))
+                        addfunc(_match_tz(date_to_datetime_(_dt), dtstart))
                 elif name in RULENAMES:
                     _handle_rulenames(add_func_=addfunc)
 

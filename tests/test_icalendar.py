@@ -286,6 +286,80 @@ def test_recurrence_offset_naive():
     _recurrence_test("recurrence-offset-naive.ics")
 
 
+NEW_YORK_VTIMEZONE = (
+    "BEGIN:VTIMEZONE\r\n"
+    "TZID:America/New_York\r\n"
+    "BEGIN:STANDARD\r\n"
+    "DTSTART:19671029T020000\r\n"
+    "RRULE:FREQ=YEARLY;BYDAY=1SU;BYMONTH=11\r\n"
+    "TZOFFSETFROM:-0400\r\n"
+    "TZOFFSETTO:-0500\r\n"
+    "TZNAME:EST\r\n"
+    "END:STANDARD\r\n"
+    "BEGIN:DAYLIGHT\r\n"
+    "DTSTART:19870405T020000\r\n"
+    "RRULE:FREQ=YEARLY;BYDAY=2SU;BYMONTH=3\r\n"
+    "TZOFFSETFROM:-0500\r\n"
+    "TZOFFSETTO:-0400\r\n"
+    "TZNAME:EDT\r\n"
+    "END:DAYLIGHT\r\n"
+    "END:VTIMEZONE\r\n"
+)
+
+
+def new_york_weekly_event(date_property, vtimezone=True):
+    """A weekly 09:00 America/New_York event that starts before and runs past the DST change."""
+    return (
+        "BEGIN:VCALENDAR\r\n"
+        "VERSION:2.0\r\n"
+        "PRODID:test\r\n" + (NEW_YORK_VTIMEZONE if vtimezone else "") + "BEGIN:VEVENT\r\n"
+        "UID:test\r\n"
+        "DTSTART;TZID=America/New_York:20260107T090000\r\n"
+        "DTSTAMP:20260101T000000Z\r\n"
+        "RRULE:FREQ=WEEKLY;COUNT=30\r\n" + date_property + "\r\n"
+        "END:VEVENT\r\n"
+        "END:VCALENDAR\r\n"
+    )
+
+
+@pytest.mark.parametrize(
+    "exdate, vtimezone",
+    [("EXDATE:20260708T090000", True), ("EXDATE:20260708T090000", False), ("EXDATE:20260708T130000Z", True)],
+)
+def test_recurrence_exdate_datetime_value_with_zoned_dtstart(exdate, vtimezone):
+    """A floating DATE-TIME EXDATE is read in DTSTART's time zone, as a floating UNTIL is."""
+    days = [dt_.date() for dt_ in read_one(new_york_weekly_event(exdate, vtimezone)).vevent.getrruleset()]
+    assert len(days) == 29
+    assert dt.date(2026, 7, 8) not in days
+
+
+def test_recurrence_rdate_floating_datetime_value_with_zoned_dtstart():
+    """A floating DATE-TIME RDATE is read in DTSTART's time zone."""
+    cal = read_one(new_york_weekly_event("RDATE:20260710T090000"))
+    occurrences = list(cal.vevent.getrruleset())
+    assert len(occurrences) == 31
+    assert dt.datetime(2026, 7, 10, 13, tzinfo=UTC_TZ) in occurrences
+    assert occurrences == sorted(occurrences)
+
+
+@pytest.mark.parametrize(
+    "dtstart, exdate",
+    [
+        # An all-day event, as in https://github.com/eventable/vobject/issues/139
+        ("DTSTART;VALUE=DATE:20260107", "EXDATE:20260708T000000Z"),
+        ("DTSTART:20260107T090000", "EXDATE:20260708T090000Z"),
+    ],
+)
+def test_recurrence_zoned_exdate_datetime_value_with_floating_dtstart(dtstart, exdate):
+    """A zoned DATE-TIME EXDATE is read as floating when DTSTART is a DATE or floating, as UNTIL is."""
+    raw = new_york_weekly_event(exdate, vtimezone=False).replace(
+        "DTSTART;TZID=America/New_York:20260107T090000", dtstart
+    )
+    days = [dt_.date() for dt_ in read_one(raw).vevent.getrruleset(add_rdate=True)]
+    assert len(days) == 29
+    assert dt.date(2026, 7, 8) not in days
+
+
 def test_issue50():
     """
     Ensure leading spaces in a DATE-TIME value are ignored when not in strict mode.
