@@ -3,6 +3,7 @@
 
 import datetime as dt
 from itertools import chain
+from uuid import uuid4
 
 from dateutil import rrule, tz
 
@@ -11,8 +12,8 @@ from .__about__ import __version__ as VERSION
 from .base import Component, ContentLine, fold_one_line
 from .behavior import Behavior
 from .exceptions import AllException, NativeError, ParseError, ValidateError, VObjectError, warn_if_true
-from .helper import P, backslash_escape, get_buffer, get_random_int, logger
-from .helper.constants_tmp import DATENAMES, DATES_AND_RULES, HOSTNAME, RULENAMES, TRANSITIONS, UTC_TZ, WEEKDAYS
+from .helper import P, backslash_escape, get_buffer, logger
+from .helper.constants_tmp import DATENAMES, DATES_AND_RULES, RULENAMES, TRANSITIONS, UTC_TZ, WEEKDAYS
 from .helper.imports_ import base64, partial
 from .helper.parser import get_transition, tzinfo_eq
 from .helper.serializer import delta_to_offset, to_string
@@ -558,16 +559,13 @@ class RecurringBehavior(VCalendarComponentBehavior):
 
     @staticmethod
     def generate_implicit_parameters(obj):
-        """
-        Generate a UID and DTSTAMP if one does not exist.
+        """Generate a UID and DTSTAMP if either is missing."""
 
-        This is just a dummy implementation, for now.
-        """
-        now = dt.datetime.now(UTC_TZ)
         if not hasattr(obj, "uid"):
-            obj.add(ContentLine("UID", [], f"{to_string(now)} - {get_random_int()}@{HOSTNAME}"))
+            obj.add(ContentLine("UID", [], str(uuid4())))
+
         if not hasattr(obj, "dtstamp"):
-            obj.add("dtstamp").value = now
+            obj.add("dtstamp").value = dt.datetime.now(UTC_TZ)
 
     @classmethod
     def validate(cls, obj, raise_exception=True, complain_unrecognized=False):

@@ -1,13 +1,8 @@
 import codecs
 import xml.etree.ElementTree as ETree
-from random import randint
 
 from .constants import Character as Char
 from .imports_ import Iterator, lru_cache
-
-
-def get_random_int(max_digit=5) -> int:
-    return randint(0, 10**max_digit)
 
 
 def to_list(string_or_list) -> list:
