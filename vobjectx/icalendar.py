@@ -946,7 +946,11 @@ register_behavior(TZID)
 
 class DaylightOrStandard(VCalendarComponentBehavior):
     has_native = False
-    known_children = {"DTSTART": (1, 1, None), "RRULE": (0, 1, None)}  # min, max, behavior_registry id
+    known_children = {
+        "DTSTART": (1, 1, None),  # min, max, behaviorRegistry id
+        "RRULE": (0, 1, None),
+        "RDATE": (0, None, None),
+    }
 
 
 register_behavior(DaylightOrStandard, "STANDARD")
