@@ -1,9 +1,10 @@
 import datetime as dt
+import io
 
 import pytest
 
 from vobjectx import read_one
-from vobjectx.base import parse_line, read_components
+from vobjectx.base import fold_one_line, parse_line, read_components
 from vobjectx.behavior import new_from_behavior
 from vobjectx.exceptions import ParseError
 from vobjectx.registry import BehaviorRegistry
@@ -98,3 +99,72 @@ def test_vtodo():
     assert obj.vtodo.completed.serialize()[:23] == "COMPLETED:20150505T1330"
     obj = read_one(obj.serialize())
     assert obj.vtodo.completed.value == dt.datetime(2015, 5, 5, 13, 30)
+
+
+def _fold_char_by_char(line, length=75):
+    """Fold line one character at a time: as many whole characters as fit."""
+    out = []
+    counter = 0
+    for char in line:
+        size = len(char.encode("utf-8"))
+        if counter + size > length:
+            out.append("\r\n ")
+            counter = 1
+        out.append(char)
+        counter += size
+    return "".join(out) + "\r\n"
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "A" * 74,
+        "A" * 75,
+        "A" * 76,
+        "A" * 149,
+        "A" * 150,
+        "SUMMARY:" + "é" * 200,
+        "NOTE:" + "a€😀é" * 120,
+        "X:" + "😀" * 37 + "é" * 3 + "z" * 70,
+        "ab😀😀😀",
+        "😀😀😀abc",
+    ],
+)
+@pytest.mark.parametrize("length", [75, 10, 4, 3, 2, 1])
+def test_fold_one_line_matches_char_by_char(line, length):
+    """Folding stops before the first character that would not fit, as it always has."""
+    buf = io.StringIO()
+    fold_one_line(buf, line, length)
+    assert buf.getvalue() == _fold_char_by_char(line, length)
+
+
+class _CountingWrites:
+    """Mixin counting write() calls."""
+
+    writes = 0
+
+    def write(self, s):
+        self.writes += 1
+        return super().write(s)  # noqa: disable=no-member
+
+
+class _CountingStringIO(_CountingWrites, io.StringIO):
+    pass
+
+
+def test_fold_one_line_writes_whole_physical_lines():
+    """
+    #114: a long value is written a physical line at a time.
+
+    It used to be written one character per write() call, which made
+    serializing a 10 MB base64 ATTACH take about 3 seconds.
+    """
+    line = "ATTACH;ENCODING=BASE64;VALUE=BINARY:" + "QUJD" * 25_000
+    buf = _CountingStringIO()
+    fold_one_line(buf, line)
+
+    folded = buf.getvalue()
+    physical = folded.split("\r\n")[:-1]
+    assert folded.replace("\r\n ", "") == line + "\r\n"
+    assert all(len(part) <= 75 for part in physical)
+    assert buf.writes <= 2 * len(physical) + 1

@@ -1,5 +1,3 @@
-import socket
-
 from dateutil import rrule, tz
 
 DATENAMES = ("rdate", "exdate")
@@ -11,6 +9,3 @@ WEEKDAYS = tuple(str(x) for x in rrule.weekdays)
 TRANSITIONS = "daylight", "standard"
 
 UTC_TZ = tz.tzutc()
-
-
-HOSTNAME = socket.gethostname()

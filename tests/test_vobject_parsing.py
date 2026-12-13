@@ -1,11 +1,14 @@
 """General tests for parsing ics files."""
 
 import datetime as dt
+import io
+import subprocess
+import sys
 
 import pytest
 
 from vobjectx import read_components, read_one
-from vobjectx.base import ParseError, parse_params
+from vobjectx.base import ParseError, get_logical_lines, parse_line, parse_params
 
 from .common import UTC_TZ, get_test_file
 
@@ -70,3 +73,112 @@ def test_quoted_printable():
     vobjs = read_components(ics_str, allow_qp=True)
     for vo in vobjs:
         assert vo is not None
+
+
+def test_parsing_quopri_folded_value():
+    """Test parsing of QUOTED-PRINTABLE folded logical lines."""
+    raw = (
+        "PROP1;PAR1;PAR2=PV:plain text\r\n"
+        + "PROP2;PAR1;ENCODING=QUOTED-PRINTABLE:start =\r\n"
+        + "middle=\r\n"
+        + " end\r\n"
+        + "PROP3;QUOTED-PRINTABLE:embedded newline >=0C=0A<\r\n"
+        + "PROP4:plain text\r\n"
+    )
+
+    fp = io.StringIO(raw)
+    lines = list(get_logical_lines(fp, allow_qp=True))
+    assert len(lines) == 4
+    assert lines[0][0] == "PROP1;PAR1;PAR2=PV:plain text"
+    assert lines[0][1] == 1
+    assert lines[1][0] == "PROP2;PAR1;ENCODING=QUOTED-PRINTABLE:start =\nmiddle=\n end"
+    assert lines[1][1] == 2
+    assert lines[2][0] == "PROP3;QUOTED-PRINTABLE:embedded newline >=0C=0A<"
+    assert lines[2][1] == 5
+    assert lines[3][0] == "PROP4:plain text"
+    assert lines[3][1] == 6
+
+
+def test_missing_object_terminator():
+    """
+    Test parsing of vObject without line terminator on final line.
+    """
+    empty_vcard = "BEGIN:VCARD{}END:VCARD"
+    # Proper CRLF.
+    card = read_one(empty_vcard.format("\r\n"))
+    assert card is not None
+
+    # LF-only (Unix-style).
+    card = read_one(empty_vcard.format("\n"))
+    assert card is not None
+
+    # CR-only (old MacOS-style).
+    card = read_one(empty_vcard.format("\r"))
+    assert card is not None
+
+    # Check with folded line too.
+    card = read_one("BEGIN:VCARD\r\n" + "END:\r\n" + " VCARD")
+    assert card is not None
+
+
+def test_parsing_error_line_number():
+    """
+    Check that the line number reported for a parsing error is correct.
+    """
+    # Mismatched item names, with folded line.
+    raw = "BEGIN:\r\n AAA\r\nEND:BBB"
+    with pytest.raises(ParseError) as e:
+        read_one(raw)
+
+    # Check line number of parsing error.
+    assert e.value.line_number == 3
+
+
+# --- #149: the parameter pattern must fail fast on malformed lines ---------
+
+
+SLOW_LINES = [
+    "X" + ";A=b,c" * 40 + ";:v",  # a trailing empty parameter
+    "X" + ";A=b,c" * 40 + "=;:v",
+    "X;A" + "=" * 2000 + ";:v",
+    "X;A" + "=," * 2000 + ";:v",
+]
+
+
+def test_malformed_parameters_fail_fast():
+    """
+    A malformed parameter list used to take exponential time to reject: an
+    88-byte line took over five seconds (#149).  Run in a subprocess, so a
+    regression fails the test rather than hanging it.
+    """
+
+    code = f"""
+from vobjectx.base import parse_line, read_one
+from vobjectx.exceptions import ParseError
+import pytest
+
+for line in {SLOW_LINES!r}:
+    with pytest.raises(ParseError):
+        parse_line(line)
+
+    card = "BEGIN:VCARD\\r\\nVERSION:3.0\\r\\nFN:x\\r\\nN:x;;;;\\r\\n" + line + "\\r\\nEND:VCARD\\r\\n"
+    with pytest.raises(ParseError):
+        read_one(card)
+"""
+    subprocess.run([sys.executable, "-c", code], check=True, timeout=5)
+
+
+@pytest.mark.parametrize(
+    "line,parsed",
+    [
+        ("TEL;TYPE=WORK,VOICE:1", ("TEL", [["TYPE", "WORK", "VOICE"]], "1", None)),
+        ("X;A=b=c:v", ("X", [["A", "b=c"]], "v", None)),  # "=" inside an unquoted value
+        ('X;A="q:x",y:v', ("X", [["A", "q:x", "y"]], "v", None)),
+        ('X;TYPE,c="q:;,":v', ("X", [["TYPE"]], "v", None)),
+        ("item1.ADR;TYPE=home;PREF:;;a;b;c;d;e", ("ADR", [["TYPE", "home"], ["PREF"]], ";;a;b;c;d;e", "item1")),
+        ("X;A=;B=,:v", ("X", [["A"], ["B"]], "v", None)),
+    ],
+)
+def test_parameter_lines_parse_as_before(line, parsed):
+    """The faster pattern accepts exactly the lines the old one did (#149)."""
+    assert parse_line(line) == parsed

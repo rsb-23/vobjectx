@@ -3,6 +3,7 @@
 
 import datetime as dt
 from itertools import chain
+from uuid import uuid4
 
 from dateutil import rrule, tz
 
@@ -11,8 +12,8 @@ from .__about__ import __version__ as VERSION
 from .base import Component, ContentLine, fold_one_line
 from .behavior import Behavior
 from .exceptions import AllException, NativeError, ParseError, ValidateError, VObjectError, warn_if_true
-from .helper import P, backslash_escape, get_buffer, get_random_int, logger
-from .helper.constants_tmp import DATENAMES, DATES_AND_RULES, HOSTNAME, RULENAMES, TRANSITIONS, UTC_TZ, WEEKDAYS
+from .helper import P, backslash_escape, get_buffer, logger
+from .helper.constants_tmp import DATENAMES, DATES_AND_RULES, RULENAMES, TRANSITIONS, UTC_TZ, WEEKDAYS
 from .helper.imports_ import base64, partial
 from .helper.parser import get_transition, tzinfo_eq
 from .helper.serializer import delta_to_offset, to_string
@@ -272,7 +273,14 @@ class TimezoneComponent(Component):
         pre = " " * level * tabwidth
         print(pre, self.name)
         print(pre, "TZID:", self.tzid)
-        print("")
+        print()
+
+
+def _match_tz(value: dt.datetime, dtstart) -> dt.datetime:
+    """Make value's tz-awareness match DTSTART's, as UNTIL does; dateutil can't compare mixed."""
+    if isinstance(dtstart, dt.datetime) and dtstart.tzinfo is not None:
+        return value if value.tzinfo else value.replace(tzinfo=dtstart.tzinfo)
+    return value.replace(tzinfo=None)
 
 
 # noinspection PyProtectedMember
@@ -380,11 +388,11 @@ class RecurringComponent(Component):
                         if isinstance(_dt, tuple):
                             # RFC 5545: PERIOD values contribute the period start
                             _dt = _dt[0]
-                        addfunc(date_to_datetime_(_dt))
+                        addfunc(_match_tz(date_to_datetime_(_dt), dtstart))
                 elif name in RULENAMES:
                     _handle_rulenames(add_func_=addfunc)
 
-                if name in ["rrule", "rdate"] and add_rdate:
+                if name in ("rrule", "rdate") and add_rdate:
                     # rlist = rruleset._rrule if name == 'rrule' else rruleset._rdate
 
                     # dateutils does not work with all-day (dt.date) items so we need to convert to a
@@ -558,16 +566,13 @@ class RecurringBehavior(VCalendarComponentBehavior):
 
     @staticmethod
     def generate_implicit_parameters(obj):
-        """
-        Generate a UID and DTSTAMP if one does not exist.
+        """Generate a UID and DTSTAMP if either is missing."""
 
-        This is just a dummy implementation, for now.
-        """
-        now = dt.datetime.now(UTC_TZ)
         if not hasattr(obj, "uid"):
-            obj.add(ContentLine("UID", [], f"{to_string(now)} - {get_random_int()}@{HOSTNAME}"))
+            obj.add(ContentLine("UID", [], str(uuid4())))
+
         if not hasattr(obj, "dtstamp"):
-            obj.add("dtstamp").value = now
+            obj.add("dtstamp").value = dt.datetime.now(UTC_TZ)
 
     @classmethod
     def validate(cls, obj, raise_exception=True, complain_unrecognized=False):
@@ -941,7 +946,11 @@ register_behavior(TZID)
 
 class DaylightOrStandard(VCalendarComponentBehavior):
     has_native = False
-    known_children = {"DTSTART": (1, 1, None), "RRULE": (0, 1, None)}  # min, max, behavior_registry id
+    known_children = {
+        "DTSTART": (1, 1, None),  # min, max, behaviorRegistry id
+        "RRULE": (0, 1, None),
+        "RDATE": (0, None, None),
+    }
 
 
 register_behavior(DaylightOrStandard, "STANDARD")

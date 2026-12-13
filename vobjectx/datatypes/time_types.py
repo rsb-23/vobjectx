@@ -31,7 +31,10 @@ class DateTime:
             self.text = self.text.strip()
 
         try:
-            _datetime = dt.datetime.strptime(self.text[:15], "%Y%m%dT%H%M%S")
+            raw = self.text[:15]
+            if raw[13:] == "60":
+                raw = f"{raw[:13]}59"
+            _datetime = dt.datetime.strptime(raw, "%Y%m%dT%H%M%S")
         except ValueError as e:
             raise ParseError(f"'{self.text}' is not a valid DATE-TIME") from e
 
